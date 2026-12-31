@@ -37,8 +37,9 @@ use crate::core::provider::{
 
 const BASE: &str = "https://zcode.z.ai";
 const BALANCE_PATH: &str = "/api/v1/zcode-plan/billing/balance";
-/// 官方客户端版本号。上游可能按它做兼容判断，客户端大版本升级后需要同步。
-const APP_VERSION: &str = "4.0.0";
+/// 官方客户端兜底版本号。上游 `marketing/touch` 会按 `X-ZCode-App-Version` 过滤活动，
+/// 运行时会优先探测本机已安装 ZCode 版本并与该值取较大者，避免客户端升级后漏检活动。
+const FALLBACK_APP_VERSION: &str = "4.2.4";
 /// `credentials.json` 里 JWT 所在的键（ZCode 自己的命名）。
 const JWT_KEY: &str = "zcodejwttoken";
 const ACTIVE_PROVIDER_KEY: &str = "oauth:active_provider";
@@ -343,11 +344,140 @@ fn read_device_mid() -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// 解析 `major.minor.patch`（兼容四段版本号如 `4.2.4.14551`），返回比较元组与规范化三段串。
+fn parse_semver_3(raw: &str) -> Option<((u64, u64, u64), String)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let mut nums = trimmed
+        .split('.')
+        .map(|part| part.split(['-', '+']).next().unwrap_or("").parse::<u64>().ok());
+    let major = nums.next()??;
+    let minor = nums.next()??;
+    let patch = nums.next()??;
+    Some(((major, minor, patch), format!("{major}.{minor}.{patch}")))
+}
+
+/// 合并本机探测版本与兜底版本：取较大者，既能自动跟随未来 ZCode 升级，
+/// 又保证本机未装或版本偏旧时仍能用 `FALLBACK_APP_VERSION` 探测到最新活动。
+fn select_app_version(detected: Option<&str>, fallback: &str) -> String {
+    let fallback_parsed = parse_semver_3(fallback);
+    match (detected.and_then(parse_semver_3), fallback_parsed) {
+        (Some((d_ver, d_str)), Some((f_ver, f_str))) => {
+            if d_ver >= f_ver {
+                d_str
+            } else {
+                f_str
+            }
+        }
+        (Some((_, d_str)), None) => d_str,
+        (None, Some((_, f_str))) => f_str,
+        (None, None) => fallback.to_string(),
+    }
+}
+
+/// 解析 macOS `Info.plist` 里的 `CFBundleShortVersionString`。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_plist_short_version(xml: &str) -> Option<String> {
+    let key = "<key>CFBundleShortVersionString</key>";
+    let rest = xml.split_once(key)?.1;
+    let after_open = rest.split_once("<string>")?.1;
+    let val = after_open.split_once("</string>")?.0.trim();
+    parse_semver_3(val).map(|(_, norm)| norm)
+}
+
+#[cfg(windows)]
+fn detect_local_app_version() -> Option<String> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let roots = [
+        (
+            HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+    ];
+    let mut best: Option<((u64, u64, u64), String)> = None;
+    for (hive, subkey) in roots {
+        let Ok(parent) = RegKey::predef(hive).open_subkey(subkey) else {
+            continue;
+        };
+        for name in parent.enum_keys().flatten() {
+            let Ok(entry) = parent.open_subkey(&name) else {
+                continue;
+            };
+            let display_name: String = entry.get_value("DisplayName").unwrap_or_default();
+            let lower = display_name.trim().to_ascii_lowercase();
+            if !(lower.starts_with("zcode") || lower.starts_with("z code")) {
+                continue;
+            }
+            let raw_ver: String = entry.get_value("DisplayVersion").unwrap_or_default();
+            if let Some(parsed) = parse_semver_3(&raw_ver) {
+                if best.as_ref().map(|(v, _)| parsed.0 > *v).unwrap_or(true) {
+                    best = Some(parsed);
+                }
+            }
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+#[cfg(target_os = "macos")]
+fn detect_local_app_version() -> Option<String> {
+    let mut candidates = vec![PathBuf::from("/Applications/ZCode.app/Contents/Info.plist")];
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join("Applications/ZCode.app/Contents/Info.plist"));
+    }
+    if let Some(exe) = crate::core::launcher::client_exe("zcode") {
+        // 兼容自定义位置的 ZCode.app（exe 可能是 .app 本身或 .app/Contents/MacOS/ZCode）
+        for anc in exe.ancestors().take(4) {
+            if anc.extension().and_then(|e| e.to_str()) == Some("app") {
+                candidates.push(anc.join("Contents/Info.plist"));
+                break;
+            }
+        }
+    }
+    let mut best: Option<((u64, u64, u64), String)> = None;
+    for plist in candidates {
+        let Ok(xml) = std::fs::read_to_string(&plist) else {
+            continue;
+        };
+        if let Some(ver) = parse_plist_short_version(&xml) {
+            if let Some(parsed) = parse_semver_3(&ver) {
+                if best.as_ref().map(|(v, _)| parsed.0 > *v).unwrap_or(true) {
+                    best = Some(parsed);
+                }
+            }
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn detect_local_app_version() -> Option<String> {
+    None
+}
+
+fn effective_app_version() -> String {
+    let detected = detect_local_app_version();
+    select_app_version(detected.as_deref(), FALLBACK_APP_VERSION)
+}
+
 /// `billing/preview` 只认四段版本号：传 `4.0.0` 会返回 `{"code":0}` 且**没有 data**，
 /// 看起来像「没有可领套餐」，其实是被服务端当成无效版本直接忽略了。
-/// 第四段今天不影响结果（`4.0.0.0` 与 `4.0.0.10870` 一致），补 0 即可。
-fn preview_app_version() -> String {
-    format!("{APP_VERSION}.0")
+/// 第四段今天不影响结果（`4.2.4.0` 与 `4.2.4.14551` 一致），补 0 即可。
+fn preview_app_version(app_version: &str) -> String {
+    if app_version.split('.').count() >= 4 {
+        app_version.to_string()
+    } else {
+        format!("{app_version}.0")
+    }
 }
 
 /// 照抄官方客户端的请求头（`buildZCodeSourceHeadersFromContext`）。
@@ -366,12 +496,13 @@ fn client_headers(jwt: &str) -> reqwest::header::HeaderMap {
     let tz = crate::core::tz::iana_timezone();
     let device_mid = read_device_mid().unwrap_or_default();
     let (platform, os_category) = platform_fingerprint();
+    let app_version = effective_app_version();
     set_header(&mut headers, "content-type", "application/json");
     set_header(&mut headers, "accept", "application/json");
     set_header(&mut headers, "anthropic-version", "2023-06-01");
-    set_header(&mut headers, "user-agent", &format!("ZCode/{APP_VERSION}"));
-    set_header(&mut headers, "x-title", &format!("Z Code@{APP_VERSION}"));
-    set_header(&mut headers, "x-zcode-app-version", APP_VERSION);
+    set_header(&mut headers, "user-agent", &format!("ZCode/{app_version}"));
+    set_header(&mut headers, "x-title", &format!("Z Code@{app_version}"));
+    set_header(&mut headers, "x-zcode-app-version", &app_version);
     set_header(&mut headers, "x-release-channel", "stable");
     set_header(&mut headers, "x-client-language", "zh-CN");
     set_header(&mut headers, "x-client-timezone", &tz);
@@ -660,45 +791,165 @@ fn parse_claimable(data: &Value) -> Option<CheckinStatus> {
     })
 }
 
-/// 营销位里的可领取套餐（WEEKEND BUILD 这类限时活动走 `marketing/touch`，
-/// **不进 billing/preview**，这是之前探测不到周末福利的原因）。
-///
-/// 返回 `(plan_id, 状态)`；只认带 `claim_zcode_plan` 按钮的 banner / popup。
-fn parse_marketing_claimable(data: &Value) -> Option<(String, CheckinStatus)> {
-    for delivery in data["deliveries"].as_array()?.iter() {
-        for slot in ["banner", "popup"] {
-            let plan = &delivery[slot]["background"]["args"]["zcode_plan"];
-            if plan.is_null() {
-                continue;
+/// 按 ZCode 客户端 `quota.js` 同口径聚合营销活动套餐的展示模型名与总额度：
+/// 存在 `one_time` 项时优先只合计一次性发放，否则合计 `daily`（无周期字段时回退全部正数项）。
+fn summarize_marketing_entitlements(plan: &Value) -> (String, i64) {
+    let all: Vec<&Value> = plan["entitlements"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|e| e["grant_units"].as_i64().unwrap_or(0) > 0)
+                .collect()
+        })
+        .unwrap_or_default();
+    let once: Vec<&Value> = all
+        .iter()
+        .copied()
+        .filter(|e| e["period"].as_str() == Some("one_time"))
+        .collect();
+    let selected: Vec<&Value> = if !once.is_empty() {
+        once
+    } else {
+        let daily: Vec<&Value> = all
+            .iter()
+            .copied()
+            .filter(|e| e["period"].as_str() == Some("daily"))
+            .collect();
+        if !daily.is_empty() {
+            daily
+        } else {
+            all
+        }
+    };
+
+    let mut models: Vec<String> = Vec::new();
+    let mut total: i64 = 0;
+    for e in selected {
+        if let Some(name) = e["show_name"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            if !models.iter().any(|m| m == name) {
+                models.push(name.to_string());
             }
-            let plan_id = plan["plan_id"].as_str().unwrap_or("").trim().to_string();
-            if plan_id.is_empty() {
-                continue;
+        }
+        total = total.saturating_add(e["grant_units"].as_i64().unwrap_or(0));
+    }
+    let model = if models.is_empty() {
+        "GLM".to_string()
+    } else {
+        models.join(" + ")
+    };
+    (model, total)
+}
+
+/// 从一个营销槽位（`banner` / `popup` / `profile_menu.popup`）里提取可领取活动。
+fn extract_slot_claimable(slot: &Value) -> Option<(String, CheckinStatus)> {
+    if slot.is_null() {
+        return None;
+    }
+    let buttons = slot["buttons"].as_array();
+    let claim_btn_plan_id = buttons.and_then(|arr| {
+        arr.iter().find_map(|btn| {
+            if btn["action"]["type"].as_str() == Some("claim_zcode_plan") {
+                btn["action"]["args"]["plan_id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            } else {
+                None
             }
-            let name = plan["name"].as_str().unwrap_or("ZCode 活动套餐");
-            let ent = &plan["entitlements"][0];
-            let model = ent["show_name"].as_str().unwrap_or("GLM");
-            let grant = ent["grant_units"].as_i64().unwrap_or(0);
-            return Some((
-                plan_id,
-                CheckinStatus {
-                    state: ClaimState::Claimable,
-                    points: 0,
-                    streak_days: 0,
-                    message: format!(
-                        "可领取 {} · {} {}，点「打开 ZCode 领取」",
-                        name,
-                        model,
-                        fmt_units(grant as f64)
-                    ),
-                    day_index: None,
-                    bonus_points: 0,
-                    days: Vec::new(),
-                },
-            ));
+        })
+    });
+    // 如果槽位显式定义了按钮列表，但里头没有任何 claim_zcode_plan 按钮，说明只是纯宣传/跳转横幅，不误报可领。
+    if let Some(arr) = buttons {
+        if !arr.is_empty() && claim_btn_plan_id.is_none() {
+            return None;
         }
     }
-    None
+
+    // ZCode 4.2.4 schema：banner 把 zcode_plan 放在 background.args，popup / profile_menu.popup 放在 hero.args。
+    let plan = [&slot["background"]["args"]["zcode_plan"], &slot["hero"]["args"]["zcode_plan"]]
+        .into_iter()
+        .find(|v| v.is_object());
+
+    let plan_id = plan
+        .and_then(|p| p["plan_id"].as_str().map(str::trim).filter(|s| !s.is_empty()))
+        .map(str::to_string)
+        .or(claim_btn_plan_id)?;
+
+    let (name, model, grant) = if let Some(p) = plan {
+        let name = p["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ZCode 活动套餐")
+            .to_string();
+        let (model, grant) = summarize_marketing_entitlements(p);
+        (name, model, grant)
+    } else {
+        let title = slot["title"]["content"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ZCode 活动套餐")
+            .to_string();
+        (title, String::new(), 0)
+    };
+
+    let message = if grant > 0 && !model.is_empty() {
+        format!(
+            "可领取 {} · {} {}，点「打开 ZCode 领取」",
+            name,
+            model,
+            fmt_units(grant as f64)
+        )
+    } else {
+        format!("可领取 {}，点「打开 ZCode 领取」", name)
+    };
+
+    Some((
+        plan_id,
+        CheckinStatus {
+            state: ClaimState::Claimable,
+            points: 0,
+            streak_days: 0,
+            message,
+            day_index: None,
+            bonus_points: 0,
+            days: Vec::new(),
+        },
+    ))
+}
+
+/// 营销位里的全部可领取套餐（ZCODE NEW YEAR / WEEKEND BUILD 这类限时活动走 `marketing/touch`，
+/// **不进 billing/preview**）。
+///
+/// 返回 `(plan_id, 状态)` 列表（按下发顺序去重）；覆盖 `banner`、`popup` 与 `profile_menu.popup`。
+fn parse_marketing_claimables(data: &Value) -> Vec<(String, CheckinStatus)> {
+    let Some(deliveries) = data["deliveries"].as_array() else {
+        return Vec::new();
+    };
+    let mut results: Vec<(String, CheckinStatus)> = Vec::new();
+    for delivery in deliveries {
+        let candidates = [
+            &delivery["banner"],
+            &delivery["popup"],
+            &delivery["profile_menu"]["popup"],
+        ];
+        for slot in candidates {
+            if let Some((plan_id, status)) = extract_slot_claimable(slot) {
+                if !results.iter().any(|(id, _)| id == &plan_id) {
+                    results.push((plan_id, status));
+                }
+            }
+        }
+    }
+    results
+}
+
+/// 兼容单条查询的便捷入口（返回首个可领取营销活动）。
+#[cfg(test)]
+fn parse_marketing_claimable(data: &Value) -> Option<(String, CheckinStatus)> {
+    parse_marketing_claimables(data).into_iter().next()
 }
 
 /// 已生效套餐的 plan_id 集合（用来交叉验证营销位是不是「已经领过但没上报动作」）。
@@ -860,9 +1111,10 @@ pub struct ZcodeProvider {
 
 impl ZcodeProvider {
     pub fn new() -> Self {
+        let app_version = effective_app_version();
         let http = crate::core::http::direct_client_builder()
             .timeout(std::time::Duration::from_secs(20))
-            .user_agent(format!("ZCode/{APP_VERSION}"))
+            .user_agent(format!("ZCode/{app_version}"))
             .build()
             .unwrap_or_else(|_| crate::core::http::direct_client());
         Self { http }
@@ -910,9 +1162,10 @@ impl ZcodeProvider {
         let headers = client_headers(jwt);
 
         let (platform, _) = platform_fingerprint();
+        let app_version = effective_app_version();
         let url = format!(
             "{BASE}/api/v1/zcode-plan/billing/preview?app_version={}&platform={platform}",
-            preview_app_version()
+            preview_app_version(&app_version)
         );
         let resp = self.http.get(url).headers(headers).send().await?;
         let status = resp.status();
@@ -1052,18 +1305,22 @@ impl Provider for ZcodeProvider {
     async fn status(&self, _account: &Account, cred: &Value) -> Result<CheckinStatus> {
         let jwt = account_jwt(cred)?;
         let now = chrono::Utc::now().timestamp();
-        // 限时活动（WEEKEND BUILD 等）只在营销位下发，billing/preview 是空的。
-        // 营销位可能因为没人上报动作而继续下发，所以用 balance 交叉验证是否已经领过。
+        let mut cached_balance: Option<Value> = None;
+        // 限时活动（ZCODE NEW YEAR / WEEKEND BUILD 等）只在营销位下发，billing/preview 是空的。
+        // 营销位可能因为没人上报动作而继续下发，所以用 balance 交叉验证每条活动是否已经领过。
         if let Ok(body) = self.fetch_marketing(&jwt).await {
-            if let Some((plan_id, s)) = parse_marketing_claimable(&body["data"]) {
-                let claimed = self
-                    .fetch_balance(&jwt)
-                    .await
-                    .ok()
-                    .map(|b| active_plan_ids(&b["data"], now).contains(&plan_id))
-                    .unwrap_or(false);
-                if !claimed {
-                    return Ok(s);
+            let claimables = parse_marketing_claimables(&body["data"]);
+            if !claimables.is_empty() {
+                let balance = self.fetch_balance(&jwt).await.ok();
+                let active_ids = balance
+                    .as_ref()
+                    .map(|b| active_plan_ids(&b["data"], now))
+                    .unwrap_or_default();
+                cached_balance = balance;
+                for (plan_id, s) in claimables {
+                    if !active_ids.contains(&plan_id) {
+                        return Ok(s);
+                    }
                 }
             }
         }
@@ -1075,8 +1332,11 @@ impl Provider for ZcodeProvider {
                 return Ok(s);
             }
         }
-        // 没有可领取的：再分「已领取（有生效套餐）」和「现在没得领」
-        let body = self.fetch_balance(&jwt).await?;
+        // 没有可领取的：再分「已领取（有生效套餐）」和「现在没得领」（复用已拉取的 balance）
+        let body = match cached_balance {
+            Some(b) => b,
+            None => self.fetch_balance(&jwt).await?,
+        };
         Ok(parse_status(&body["data"], now))
     }
 
@@ -1433,6 +1693,105 @@ mod tests {
     }
 
     #[test]
+    fn 营销位能解析出跨年活动与popup和profile_menu槽位() {
+        let data = serde_json::json!({
+          "deliveries": [
+            {
+              "campaign_id": "promo-only",
+              "resource_position": "banner",
+              "banner": {
+                "buttons": [{"action": {"type": "open_url", "args": {"url": "https://zcode.z.ai"}}}],
+                "background": {"args": {"zcode_plan": {"plan_id": "should-ignore", "name": "Promo"}}}
+              }
+            },
+            {
+              "campaign_id": "2101141259813175296",
+              "resource_position": "banner",
+              "banner": {
+                "buttons": [
+                  {"action": {"type": "close", "args": null}},
+                  {"action": {"type": "claim_zcode_plan", "args": {"plan_id": "zcode-v3-start-plan-1231-5ecd6436"}}}
+                ],
+                "background": {
+                  "args": {"zcode_plan": {
+                    "plan_id": "zcode-v3-start-plan-1231-5ecd6436",
+                    "name": "ZCODE NEW YEAR",
+                    "entitlements": [{
+                      "show_name": "GLM-5.4",
+                      "grant_units": 100000000,
+                      "period": "one_time"
+                    }]
+                  }}
+                }
+              }
+            },
+            {
+              "campaign_id": "popup-1",
+              "resource_position": "popup",
+              "popup": {
+                "buttons": [{"action": {"type": "claim_zcode_plan", "args": {"plan_id": "popup-plan-1"}}}],
+                "hero": {
+                  "args": {"zcode_plan": {
+                    "plan_id": "popup-plan-1",
+                    "name": "ZCODE POPUP GIFT",
+                    "entitlements": [
+                      {"show_name": "GLM-5.4", "grant_units": 50000000, "period": "one_time"},
+                      {"show_name": "GLM-5.3-Flash", "grant_units": 50000000, "period": "one_time"}
+                    ]
+                  }}
+                }
+              }
+            },
+            {
+              "campaign_id": "menu-1",
+              "resource_position": "profile_menu",
+              "profile_menu": {
+                "action": {"type": "open_popup"},
+                "popup": {
+                  "title": {"content": "菜单福利", "format": "plaintext"},
+                  "buttons": [{"action": {"type": "claim_zcode_plan", "args": {"plan_id": "menu-plan-1"}}}]
+                }
+              }
+            }
+          ]
+        });
+
+        let list = parse_marketing_claimables(&data);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].0, "zcode-v3-start-plan-1231-5ecd6436");
+        assert!(list[0].1.message.contains("ZCODE NEW YEAR"));
+        assert!(list[0].1.message.contains("GLM-5.4"));
+        assert!(list[0].1.message.contains("1.00亿"));
+
+        assert_eq!(list[1].0, "popup-plan-1");
+        assert!(list[1].1.message.contains("GLM-5.4 + GLM-5.3-Flash"));
+        assert!(list[1].1.message.contains("1.00亿"));
+
+        assert_eq!(list[2].0, "menu-plan-1");
+        assert!(list[2].1.message.contains("菜单福利"));
+    }
+
+    #[test]
+    fn 版本选择取本机与兜底较大值并解析mac的plist() {
+        assert_eq!(select_app_version(Some("4.0.0"), "4.2.4"), "4.2.4");
+        assert_eq!(select_app_version(Some("4.2.4.14551"), "4.2.4"), "4.2.4");
+        assert_eq!(select_app_version(Some("4.3.1"), "4.2.4"), "4.3.1");
+        assert_eq!(select_app_version(Some("5.0.0"), "4.2.4"), "5.0.0");
+        assert_eq!(select_app_version(None, "4.2.4"), "4.2.4");
+        assert_eq!(preview_app_version("4.2.4"), "4.2.4.0");
+        assert_eq!(preview_app_version("4.2.4.14551"), "4.2.4.14551");
+
+        let plist = r#"
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>ZCode</string>
+            <key>CFBundleShortVersionString</key>
+            <string>4.2.4</string>
+          </dict></plist>
+        "#;
+        assert_eq!(parse_plist_short_version(plist).as_deref(), Some("4.2.4"));
+    }
+
+    #[test]
     fn 营销位没有活动时返回none() {
         assert!(parse_marketing_claimable(&serde_json::json!({"deliveries": []})).is_none());
         assert!(parse_marketing_claimable(&serde_json::json!({})).is_none());
@@ -1574,5 +1933,20 @@ mod tests {
                 fmt_ts(to_ms(eff))
             );
         }
+    }
+
+    /// 诊断用：验证完整 `ZcodeProvider::status()` 能否真实探测出当前营销活动或可领套餐。
+    ///
+    /// `cargo test --lib providers::zcode::tests::真实状态接口能探测活动 -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "依赖本机网络 + ZCode 登录态"]
+    async fn 真实状态接口能探测活动() {
+        let ver = effective_app_version();
+        eprintln!("effective_app_version={ver} (detected={:?})", detect_local_app_version());
+        let p = ZcodeProvider::new();
+        let accounts = p.discover().await.expect("discover 失败");
+        let (acc, cred) = accounts.first().expect("未发现本机 ZCode 账号");
+        let status = p.status(acc, cred).await.expect("status 查询失败");
+        eprintln!("status: {:?} · {}", status.state, status.message);
     }
 }
