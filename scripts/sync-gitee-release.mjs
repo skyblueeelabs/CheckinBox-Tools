@@ -13,14 +13,17 @@
 // 可选环境变量：GITEE_OWNER（默认 skyblueee_1024）、GITEE_REPO（默认 CheckinBox-Tools）
 // 可选参数：--branch update（默认）、--target master、--dry-run
 
+import crypto from "node:crypto";
 import fs from "node:fs";
+import https from "node:https";
 import path from "node:path";
 
 const API = "https://gitee.com/api/v5";
 const API_TIMEOUT_MS = 30_000;
-// GitHub 海外 runner 往 Gitee 传 5–10 MB 二进制实测常需 2.5–4.5 分钟（v0.4.1 实测 143s–264s），
-// 120s 会把正常慢传直接掐断，放宽到 10 分钟避免误杀。
-const UPLOAD_TIMEOUT_MS = 600_000;
+// GitHub 海外 runner 往 Gitee 传 5–10 MB 二进制实测常需 4–9 分钟（v0.4.4 实测 ~20 KB/s），
+// Node 22 内置 fetch（undici）默认有 300s headersTimeout 会误杀大文件上传，
+// 因此附件上传改用 node:https 直传并放宽总超时到 15 分钟。
+const UPLOAD_TIMEOUT_MS = 900_000;
 const RETRY_DELAYS_MS = [3_000, 8_000];
 
 class HttpError extends Error {
@@ -89,6 +92,17 @@ function isRetryableError(error) {
   return true;
 }
 
+function formatError(error) {
+  if (!error) return String(error);
+  const cause = error.cause;
+  if (cause) {
+    const code = cause.code ? `${cause.code}: ` : "";
+    const detail = cause.message || String(cause);
+    return `${error.message} (${code}${detail})`;
+  }
+  return error.message || String(error);
+}
+
 async function withRetry(label, fn, maxAttempts = 3) {
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -100,7 +114,7 @@ async function withRetry(label, fn, maxAttempts = 3) {
         throw error;
       }
       const delayMs = RETRY_DELAYS_MS[attempt - 1] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1];
-      log(`${label} 失败（第 ${attempt}/${maxAttempts} 次）：${error.message}；${delayMs / 1000}s 后重试...`);
+      log(`${label} 失败（第 ${attempt}/${maxAttempts} 次）：${formatError(error)}；${delayMs / 1000}s 后重试...`);
       await sleep(delayMs);
     }
   }
@@ -234,6 +248,74 @@ async function deleteAttachmentIfPresent(releaseId, old, name, reason) {
   log(`已删除旧附件 ${name}（${reason}）`);
 }
 
+function buildMultipartPayload(accessToken, fileName, fileBytes) {
+  const boundary = `----CheckinBoxForm${crypto.randomBytes(12).toString("hex")}`;
+  const safeName = fileName.replace(/["\r\n]/g, "_");
+  const head = Buffer.from(
+    `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="access_token"\r\n\r\n` +
+      `${accessToken}\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="${safeName}"\r\n` +
+      `Content-Type: application/octet-stream\r\n\r\n`,
+    "utf8"
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, "utf8");
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    body: Buffer.concat([head, fileBytes, tail]),
+  };
+}
+
+function uploadMultipartHttps(urlString, contentType, body, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const targetUrl = new URL(urlString);
+    let settled = false;
+    const finish = (err, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
+      if (err) reject(err);
+      else resolve(result);
+    };
+
+    const req = https.request(
+      {
+        protocol: targetUrl.protocol,
+        hostname: targetUrl.hostname,
+        port: targetUrl.port || 443,
+        path: `${targetUrl.pathname}${targetUrl.search}`,
+        method: "POST",
+        headers: {
+          "Content-Type": contentType,
+          "Content-Length": body.byteLength,
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          finish(null, {
+            status: res.statusCode || 0,
+            text: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+        res.on("error", (err) => finish(err));
+      }
+    );
+
+    // 总体超时（替代 undici 默认 300s headersTimeout）；同时允许慢速稳定传输不被 idle 超时误杀
+    const hardTimer = setTimeout(() => {
+      req.destroy(new Error(`upload timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`upload socket idle after ${Math.round(timeoutMs / 1000)}s`));
+    });
+    req.on("error", (err) => finish(err));
+    req.end(body);
+  });
+}
+
 async function uploadAssets(releaseId) {
   const existing = await fetchAttachMap(releaseId);
 
@@ -250,6 +332,7 @@ async function uploadAssets(releaseId) {
 
     const bytes = fs.readFileSync(file);
     const sizeMb = (bytes.byteLength / 1024 / 1024).toFixed(1);
+    const startedAt = Date.now();
 
     await withRetry(`上传 ${name}`, async (attempt) => {
       if (attempt === 1) {
@@ -270,21 +353,20 @@ async function uploadAssets(releaseId) {
         }
       }
 
-      const form = new FormData();
-      form.append("access_token", token);
-      form.append("file", new Blob([bytes]), name);
-      const response = await fetch(`${repoApi}/releases/${releaseId}/attach_files`, {
-        method: "POST",
-        body: form,
-        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        const detail = await response.text();
-        throw new HttpError(response.status, `上传 ${name} 失败：${response.status} ${detail}`);
+      const { contentType, body } = buildMultipartPayload(token, name, bytes);
+      const response = await uploadMultipartHttps(
+        `${repoApi}/releases/${releaseId}/attach_files`,
+        contentType,
+        body,
+        UPLOAD_TIMEOUT_MS
+      );
+      if (response.status < 200 || response.status >= 300) {
+        throw new HttpError(response.status, `上传 ${name} 失败：${response.status} ${response.text}`);
       }
     });
 
-    log(`已上传 ${name}（${sizeMb} MB）`);
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+    log(`已上传 ${name}（${sizeMb} MB，耗时 ${elapsedSec}s）`);
   }
 }
 
@@ -367,6 +449,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`[gitee] 失败：${error.message}`);
+  console.error(`[gitee] 失败：${formatError(error)}`);
   process.exit(1);
 });

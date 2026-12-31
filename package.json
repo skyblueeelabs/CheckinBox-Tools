@@ -16,7 +16,8 @@
     "tauri:build:installer": "tauri build --features custom-protocol",
     "tauri:build:mac": "tauri build --features custom-protocol --bundles app --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'",
     "dmg:mac": "sh scripts/build-mac-dmg.sh",
-    "sync-version": "node scripts/sync-version.mjs"
+    "sync-version": "node scripts/sync-version.mjs",
+    "release:gitee": "node scripts/relay-gitee-release.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",

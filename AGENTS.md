@@ -130,9 +130,11 @@ sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-pa
 - **Gitee 对 GitHub runner 的出口 IP 会返回 403/451**，旧脚本把「回读校验失败」当致命错误，整条 Release 判红、
   后面的「公开 Release」步骤被跳过（v0.3.2 就卡在这）。脚本已改为只有 404/410 才失败，403/451/超时降级为警告；
   真遇到被跳过时手动补：`gh release edit v<版本> --draft=false --latest`（资产在此之前已全部上传完）。
-- Gitee 同步若因 `Could not resolve host: gitee.com` 或附件上传 `fetch failed` 中断，`sync-gitee-release.mjs` 与
-  `git push` 已内置 3 次退避重试；若仍失败导致 `Publish GitHub release` 被跳过，直接 `gh run rerun <run-id> --failed`
-  只重跑约 30 秒的 `publish` job（复用已上传的 `macos` / `windows` 构建产物，不重编客户端、也不把已公开 Release 置回草稿）。
+- Gitee 同步若因 `Could not resolve host: gitee.com`、附件上传 `fetch failed` 或海外 runner 限速中断，`sync-gitee-release.mjs` 与
+  `git push` 已内置 3 次退避重试（附件上传改走 `node:https` 规避 Node 22 `fetch` 300s `headersTimeout`）；若海外网络仍持续卡顿，
+  可直接走本机中转兜底：`npm run release:gitee -- --tag v<版本> --publish`（自动读取已被 `.gitignore` 忽略的本机 `.env.local` 中的 `GITEE_TOKEN`，
+  拉取 GitHub Release 产物校验 SHA256、转换 `latest-cn.json`、清代理直连上传 Gitee 并公开 GitHub Release）。若仅需重跑 CI publish job，
+  可用 `gh run rerun <run-id> --failed`（复用已上传的 `macos` / `windows` 构建产物，不重编客户端、也不把已公开 Release 置回草稿）。
 - 推送 master 会同时触发 `Pages`、`Gitee Mirror`、`CI`；公告（`site/announcement.json`）一旦进 master 就立马上线，
   所以「版本号提交」和「公告提交」要分开，确认要发版时再推公告。
 
