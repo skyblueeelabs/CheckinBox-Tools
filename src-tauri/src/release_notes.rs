@@ -11,6 +11,14 @@ use crate::notifications::{self, NoticeKind};
 /// (版本号, 说明正文)。正文按行分段展示。
 const NOTES: &[(&str, &str)] = &[
     (
+        "0.4.5",
+        "涉及平台：全平台界面 · ZCode（当前共覆盖 13 个平台）。\n\
+         修复：移除更新提醒、迁移弹窗及抽屉等全屏遮罩的实时模糊改用纯色半透明背景，并在弹窗覆盖启动页/封面层时暂停底层渲染循环与动画，彻底解决弹窗导致整机明显卡顿的问题（感谢 [@ADDgene56](https://github.com/ADDgene56) · [Issue #17](https://github.com/skyblueeelabs/CheckinBox-Tools/issues/17)）。\n\
+         优化：「减弱动效」与系统减少动态效果同步关闭顶栏及启动页磨砂模糊，进一步降低集成显卡与高分屏合成开销。\n\
+         修复：ZCode 动态探测本机已安装版本号（兜底 4.2.4）并补全营销位多槽位活动解析，避免客户端升级后漏检周末或节日限定活动。\n\
+         说明：直接覆盖安装或在应用内检查更新即可，账号池、备注与历史记录都会保留；遇到问题欢迎到 [GitHub Issues](https://github.com/skyblueeelabs/CheckinBox-Tools/issues) 反馈。",
+    ),
+    (
         "0.4.4",
         "涉及平台：WorkBuddy · 讯飞 Loomy · Trae CN · 豆包 · 账号迁移（当前共覆盖 13 个平台）。\n\
          新增：顶栏新增「导出账号」快捷入口，账号迁移弹窗重构为 iOS 风格并配齐三类导出目标图标；新增「导出给 Magpie（实验）」（响应 [Issue #13](https://github.com/skyblueeelabs/CheckinBox-Tools/issues/13)），仅生成本地导入文件不做反代转发。注：作者无小号实测 Magpie 线上转发，第三方代理风险自担，欢迎小号自测与 PR。\n\

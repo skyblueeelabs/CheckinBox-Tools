@@ -1,6 +1,6 @@
 [package]
 name = "checkinbox"
-version = "0.4.4"
+version = "0.4.5"
 description = "聚合 AI 编程工具每日签到"
 authors = ["Skyblueee"]
 license = "AGPL-3.0-only"
