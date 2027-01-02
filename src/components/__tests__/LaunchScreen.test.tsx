@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LaunchScreen from "../LaunchScreen";
 import { setMotionEnabled } from "../../lib/theme";
 import { clearUnboxedToday, setCoverRitualEnabled } from "../../lib/coverRitual";
@@ -76,6 +76,30 @@ describe("LaunchScreen（赛博鸡蛋孵化舱）", () => {
     clearUnboxedToday();
     setCoverRitualEnabled(true);
     setMotionEnabled(false);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("pauses and resumes the animation frame loop", () => {
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(77);
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const p = props();
+    const { rerender } = render(
+      <LaunchScreen overview={null} loadError={null} busy={false} paused {...p} />
+    );
+
+    expect(raf).not.toHaveBeenCalled();
+    expect(document.querySelector(".launch")).toHaveClass("is-paused");
+
+    rerender(
+      <LaunchScreen overview={null} loadError={null} busy={false} paused={false} {...p} />
+    );
+    expect(raf).toHaveBeenCalledOnce();
+    expect(document.querySelector(".launch")).not.toHaveClass("is-paused");
+
+    rerender(<LaunchScreen overview={null} loadError={null} busy={false} paused {...p} />);
+    expect(cancel).toHaveBeenCalledWith(77);
+    expect(raf).toHaveBeenCalledOnce();
   });
 
   it("加载态：主题标题、骨架蛋与数蛋文案，可直接进入", () => {

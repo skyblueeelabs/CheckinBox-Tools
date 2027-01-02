@@ -3291,7 +3291,7 @@ button:disabled {
   box-shadow: var(--shadow-lg);
   animation: switch-progress-in .18s var(--ease-out) both;
 }
-.switch-progress-dialog::backdrop { background: rgb(11 11 13 / 30%); backdrop-filter: blur(2px); }
+.switch-progress-dialog::backdrop { background: rgb(11 11 13 / 40%); }
 @keyframes switch-progress-in {
   from { opacity: 0; transform: translateY(6px) scale(.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -3939,8 +3939,7 @@ button:disabled {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgb(11 11 13 / 32%);
-  backdrop-filter: blur(2px);
+  background: rgb(11 11 13 / 42%);
 }
 .modal {
   width: min(620px, 100%);
@@ -4239,8 +4238,7 @@ button:disabled {
   flex-direction: column;
 }
 .transfer-dialog::backdrop {
-  background: rgba(11, 11, 13, 0.34);
-  backdrop-filter: blur(4px);
+  background: rgba(11, 11, 13, 0.42);
 }
 .transfer-head {
   flex: none;

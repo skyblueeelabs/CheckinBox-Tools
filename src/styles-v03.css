@@ -764,9 +764,7 @@ body {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(10, 12, 18, 0.24);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: rgba(10, 12, 18, 0.32);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s var(--ease-out);
@@ -774,7 +772,7 @@ body {
 }
 
 [data-theme="dark"] .drawer-backdrop {
-  background: rgba(4, 5, 8, 0.52);
+  background: rgba(4, 5, 8, 0.58);
 }
 
 .drawer-backdrop.open {
@@ -1965,12 +1963,11 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgb(11 11 13 / 36%);
-  backdrop-filter: blur(3px);
+  background: rgb(11 11 13 / 44%);
 }
 
 [data-theme="dark"] .auto-switch-modal-backdrop {
-  background: rgba(5, 6, 9, 0.65);
+  background: rgba(5, 6, 9, 0.68);
 }
 
 .auto-switch-dialog {
@@ -2324,8 +2321,13 @@ body {
    5 套弹窗统一 v0.3 .u-modal 规范（更新 / 积分明细 / 平台设置 / 确认 / 换号进度）
    ========================================================================== */
 .update-overlay {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme="dark"] .modal-overlay,
+[data-theme="dark"] .update-overlay {
+  background: rgba(5, 6, 9, 0.66);
 }
 
 .update-modal,
@@ -2976,8 +2978,7 @@ html[data-platform="macos"] .launch-inner {
 }
 
 [data-theme="dark"] dialog::backdrop {
-  background: rgba(5, 6, 9, 0.62);
-  backdrop-filter: blur(4px);
+  background: rgba(5, 6, 9, 0.68);
 }
 
 [data-theme="dark"] input[type="text"],
@@ -5755,6 +5756,20 @@ html[data-platform="macos"] .launch-inner {
   }
   .launch .egg-crack { stroke-dashoffset: 0; }
   .launch .tray-3d { transform: none !important; }
+  .topbar {
+    background: var(--bg) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .launch {
+    --launch-glass: var(--surface-elevated);
+    --launch-glass-hover: var(--surface-2);
+  }
+  .launch, .launch *, .launch::before, .launch::after,
+  .launch *::before, .launch *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 html[data-motion="reduced"] *,
@@ -5773,6 +5788,36 @@ html[data-motion="reduced"] .launch .egg-crack {
 
 html[data-motion="reduced"] .launch .tray-3d {
   transform: none !important;
+}
+
+html[data-motion="reduced"] .topbar {
+  background: var(--bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-motion="reduced"] .launch {
+  --launch-glass: var(--surface-elevated);
+  --launch-glass-hover: var(--surface-2);
+}
+
+html[data-motion="reduced"] .launch,
+html[data-motion="reduced"] .launch *,
+html[data-motion="reduced"] .launch::before,
+html[data-motion="reduced"] .launch::after,
+html[data-motion="reduced"] .launch *::before,
+html[data-motion="reduced"] .launch *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.launch.is-paused,
+.launch.is-paused *,
+.launch.is-paused::before,
+.launch.is-paused::after,
+.launch.is-paused *::before,
+.launch.is-paused *::after {
+  animation-play-state: paused !important;
 }
 
 /* 额度口径说明（上游只提供可用余额的平台） */
@@ -6447,8 +6492,7 @@ html[data-motion="reduced"] .launch .tray-3d {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: rgba(10, 12, 16, 0.62);
-  backdrop-filter: blur(6px);
+  background: rgba(10, 12, 16, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;

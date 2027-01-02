@@ -31,6 +31,8 @@ interface Props {
   onBack?: () => void;
   /** 可选覆盖（单测或外部场景控制），省略时读取设置页的「启动页敲蛋仪式」开关 */
   ritualEnabled?: boolean;
+  /** Pause the cover's animation loop while a blocking overlay is open. */
+  paused?: boolean;
 }
 
 type BaseEggState = "done" | "ready" | "manual" | "wait" | "none" | "empty" | "error";
@@ -733,6 +735,7 @@ export default function LaunchScreen({
   onRetry,
   onBack,
   ritualEnabled: ritualProp,
+  paused = false,
 }: Props) {
   const { resolved: theme } = useTheme();
   const { enabled: motionPref } = useMotion();
@@ -1552,6 +1555,7 @@ export default function LaunchScreen({
 
   // 单一 rAF 物理 / 光场 / 浮尘 / 粒子主循环
   useEffect(() => {
+    if (paused) return;
     measureScene();
     lightRef.current.x = viewRef.current.restX;
     lightRef.current.y = viewRef.current.restY;
@@ -1851,7 +1855,7 @@ export default function LaunchScreen({
       document.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("resize", onResize);
     };
-  }, [measureScene]);
+  }, [measureScene, paused]);
 
   // 顶部状态短语
   const answer = useMemo(() => {
@@ -1917,7 +1921,7 @@ export default function LaunchScreen({
   return (
     <div
       ref={coverRef}
-      className={`launch${introActive ? " is-intro" : ""}${dropDone ? " drop-done" : ""}`}
+      className={`launch${introActive ? " is-intro" : ""}${dropDone ? " drop-done" : ""}${paused ? " is-paused" : ""}`}
     >
       <div className="cv-light" aria-hidden="true" />
       <div ref={keyLightRef} className="cv-key" aria-hidden="true" />

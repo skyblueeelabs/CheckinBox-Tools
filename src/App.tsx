@@ -459,6 +459,17 @@ export default function App() {
 
   // 首次进入主界面（首页）时自动展示功能引导；只弹一次
   const mainReady = launchDone && !!overview && !!config;
+  const launchOverlayPaused = Boolean(
+    closePrompt ||
+      (noticesOpen && !launchDone) ||
+      switchProgress ||
+      (updater.dialogOpen && updater.update) ||
+      updater.migrationNotice ||
+      updater.versionJump ||
+      autoSwitchCountdown ||
+      changelogOpen ||
+      transferDialog
+  );
   useEffect(() => {
     if (!mainReady || selected !== HOME_ID) return;
     let seen = false;
@@ -1602,6 +1613,7 @@ export default function App() {
           }}
           onEnter={() => setLaunchDone(true)}
           onRetry={() => void refresh()}
+          paused={launchOverlayPaused}
         />
         {overlays}
       </div>
@@ -2227,6 +2239,7 @@ export default function App() {
             onEnter={() => setCoverOpen(false)}
             onBack={() => setCoverOpen(false)}
             onRetry={() => void refresh()}
+            paused={launchOverlayPaused}
           />
         </div>
       )}
