@@ -100,9 +100,9 @@
     <main id="main">
       <aside class="release-banner" aria-label="版本公告">
         <div class="wrap release-banner-inner">
-          <strong>v0.4.4 已发布 · 导出给 Magpie（实验）、WorkBuddy 限流倒计时校准与 Loomy 2.0 签到修复</strong>
-          <p>顶栏新增「导出账号」快捷入口，账号迁移重构为 iOS 风格并新增「导出给 Magpie（实验）」（仅本地生成文件不做反代，因作者无小号实测转发，第三方风控风险自担，欢迎小号自测与 PR）；WorkBuddy 模型限流倒计时接入官方只读进度接口，彻底修复「未知模型」与倒计时偏差并拦截裸 401 防掉线；同步适配讯飞 Loomy 2.0 网页签到并优化豆包 710010702 领取引导。直接覆盖安装即可，账号池与备注都会保留。遇到问题欢迎到 <a href="https://github.com/skyblueeelabs/CheckinBox-Tools/issues" target="_blank" rel="noreferrer">GitHub Issues</a> 反馈。</p>
-          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/tag/v0.4.4">
+          <strong>v0.4.5 已发布 · 修复更新弹窗卡顿、减弱动效同步降模糊与 ZCode 活动解析</strong>
+          <p>移除更新提醒、迁移弹窗及抽屉等全屏遮罩实时模糊改用纯色半透明背景，并在弹窗覆盖启动页/封面层时自动暂停底层渲染循环与动画，彻底解决弹窗触发整机卡顿的问题；「减弱动效」同步关闭顶栏与启动页磨砂模糊；ZCode 动态探测本机版本并补全营销位多槽位活动解析。直接覆盖安装或在应用内检查更新即可，账号池与历史记录都会保留。遇到问题欢迎到 <a href="https://github.com/skyblueeelabs/CheckinBox-Tools/issues" target="_blank" rel="noreferrer">GitHub Issues</a> 反馈。</p>
+          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/tag/v0.4.5">
             查看更新说明 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
           </a>
         </div>
@@ -120,21 +120,21 @@
             </p>
             <!-- 下载直链按版本钉死，发版时记得随 tag 更新（搜 releases/download/v<版本>） -->
             <div class="cta-row">
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_x64-setup.exe" title="Windows 10/11 安装包 · Gitee 直链，国内免代理">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_x64-setup.exe" title="Windows 10/11 安装包 · Gitee 直链，国内免代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · Gitee
               </a>
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · Gitee 直链，国内免代理">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · Gitee 直链，国内免代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · Gitee
               </a>
             </div>
             <div class="cta-row">
-              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链，需代理">
+              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链，需代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · GitHub
               </a>
-              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · GitHub 直链，需代理">
+              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · GitHub 直链，需代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · GitHub
               </a>
@@ -366,21 +366,21 @@
             <h2>把今天的蛋领了</h2>
             <p class="section-sub">Windows 10/11 与 macOS（M 系列）同版本发布，功能一致。每个平台各有 Gitee（国内免代理）与 GitHub（需代理）两条直链，内容完全一致。</p>
             <div class="cta-row">
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_x64-setup.exe" title="Windows 10/11 安装包">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_x64-setup.exe" title="Windows 10/11 安装包">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · Gitee
               </a>
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_arm64.dmg" title="macOS（Apple Silicon）dmg">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_arm64.dmg" title="macOS（Apple Silicon）dmg">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · Gitee
               </a>
             </div>
             <div class="cta-row">
-              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链">
+              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · GitHub
               </a>
-              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.4/CheckinBox_0.4.4_arm64.dmg" title="macOS（Apple Silicon）dmg · GitHub 直链">
+              <a class="btn btn-outline" href="https://github.com/skyblueeelabs/CheckinBox-Tools/releases/download/v0.4.5/CheckinBox_0.4.5_arm64.dmg" title="macOS（Apple Silicon）dmg · GitHub 直链">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · GitHub
               </a>
